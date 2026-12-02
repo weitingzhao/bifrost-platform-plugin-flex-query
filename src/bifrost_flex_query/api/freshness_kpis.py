@@ -11,6 +11,7 @@ from bifrost_flex_query.api.deps import db_conn
 from bifrost_flex_query.scheduler.cronutil import iso_z, next_fires, previous_fire
 from bifrost_flex_query.scheduler.daily import SLOT_KIND, load_schedule, schedule_timezone
 from bifrost_flex_query.schema.ddl import ensure_flex_ops_schema
+from bifrost_flex_query.worker.claim import DEFAULT_STALE_RUNNING_SEC
 
 router = APIRouter(prefix="/flex/dashboard", tags=["dashboard"])
 
@@ -38,6 +39,44 @@ def _age_label(secs: float | None) -> str:
     d = int(secs // 86400)
     h = int((secs % 86400) // 3600)
     return f"{d}d {h}h ago" if h else f"{d}d ago"
+
+
+# Age thresholds of each freshness KPI, in seconds: past warn the KPI is
+# "warn", past fail it is "fail". Pages read these and the verdict from the
+# answer instead of keeping their own.
+AGE_THRESHOLDS: dict[str, tuple[int, int]] = {
+    "last_successful_sync": (48 * 3600, 72 * 3600),
+    "latest_execution": (7 * 86400, 14 * 86400),
+    "latest_transaction": (90 * 86400, 180 * 86400),
+}
+
+# IB refuses Flex requests after a burst; a page waits this long after the
+# newest request before offering another enqueue.
+RATE_LIMIT_COOLDOWN_SEC = 30 * 60
+
+
+def _verdict(kpi: str, secs: float | None) -> str:
+    """ok, warn or fail against AGE_THRESHOLDS; unknown with no age."""
+    if secs is None:
+        return "unknown"
+    warn, fail = AGE_THRESHOLDS[kpi]
+    if secs >= fail:
+        return "fail"
+    if secs >= warn:
+        return "warn"
+    return "ok"
+
+
+def _age_block(kpi: str, ts: datetime | None, secs: float | None) -> dict[str, Any]:
+    warn, fail = AGE_THRESHOLDS[kpi]
+    return {
+        "at": iso_z(ts),
+        "age_seconds": secs,
+        "age_label": _age_label(secs),
+        "verdict": _verdict(kpi, secs),
+        "warn_after_seconds": warn,
+        "fail_after_seconds": fail,
+    }
 
 
 def _until_label(secs: float | None) -> str:
@@ -188,11 +227,7 @@ def freshness_kpis(conn: Any = Depends(db_conn)) -> dict[str, Any]:
 
     return {
         "generated_at": iso_z(now),
-        "last_successful_sync": {
-            "at": iso_z(last_success_at),
-            "age_seconds": last_success_age,
-            "age_label": _age_label(last_success_age),
-        },
+        "last_successful_sync": _age_block("last_successful_sync", last_success_at, last_success_age),
         "last_run": {
             "at": iso_z(last_run_at),
             "age_seconds": last_run_age,
@@ -218,16 +253,16 @@ def freshness_kpis(conn: Any = Depends(db_conn)) -> dict[str, Any]:
         ],
         "schedule": {"timezone": tz or "UTC", "owner": "dagster:research_flex_morning_schedule"},
         "latest_execution": {
-            "at": iso_z(latest_exec_ts),
-            "age_seconds": latest_exec_age,
-            "age_label": _age_label(latest_exec_age),
+            **_age_block("latest_execution", latest_exec_ts, latest_exec_age),
             "row_count": exec_row_count,
         },
         "latest_transaction": {
-            "at": iso_z(latest_txn_ts),
-            "age_seconds": latest_txn_age,
-            "age_label": _age_label(latest_txn_age),
+            **_age_block("latest_transaction", latest_txn_ts, latest_txn_age),
             "row_count": txn_row_count,
+        },
+        "thresholds": {
+            "rate_limit_cooldown_seconds": RATE_LIMIT_COOLDOWN_SEC,
+            "stale_running_reclaim_seconds": DEFAULT_STALE_RUNNING_SEC,
         },
         "next_scheduled_run": {
             "at": iso_z(next_run_at),
