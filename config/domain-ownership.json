@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "paths": {
+    ".": {
+      "domains": [
+        "payload"
+      ],
+      "basis": "repo root files of bifrost-platform-plugin-flex-query: the package, its build and its agent notes; a payload the platform runs (LAW-10)"
+    },
+    "config": {
+      "domains": [
+        "payload"
+      ],
+      "basis": "bifrost-platform-plugin-flex-query: this repo's own declarations (this ownership table and service config)"
+    },
+    "k8s": {
+      "domains": [
+        "payload"
+      ],
+      "basis": "bifrost-platform-plugin-flex-query: its Kubernetes manifests"
+    },
+    "scripts": {
+      "domains": [
+        "payload"
+      ],
+      "basis": "bifrost-platform-plugin-flex-query: its build, check and operator scripts"
+    },
+    "src": {
+      "domains": [
+        "payload"
+      ],
+      "basis": "bifrost-platform-plugin-flex-query: the service's code"
+    },
+    "tests": {
+      "domains": [
+        "payload"
+      ],
+      "basis": "bifrost-platform-plugin-flex-query: its tests"
+    }
+  }
+}
